@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Kasir Barista - Kafe Bun</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-stone-100 text-stone-800 min-h-screen">
+  <!-- Header -->
+  <header class="bg-amber-900 text-amber-50 px-6 py-4 shadow">
+    <div class="max-w-6xl mx-auto flex items-center justify-between">
+      <div>
+        <h1 class="text-xl font-bold">Kasir Barista</h1>
+        <p class="text-xs text-amber-200">Tampilan 1 — Input Pesanan Kafe</p>
+      </div>
+      <a
+        href="/dapur"
+        target="_blank"
+        class="text-sm bg-amber-800 hover:bg-amber-700 px-4 py-2 rounded-lg transition"
+      >
+        Buka Layar Dapur &rarr;
+      </a>
+    </div>
+  </header>
+
+  <!-- Konten Utama: Kiri Daftar Menu, Kanan Keranjang -->
+  <main class="max-w-6xl mx-auto p-6 grid grid-cols-1 lg:grid-cols-3 gap-6">
+    <!-- Kolom Daftar Menu -->
+    <section class="lg:col-span-2">
+      <h2 class="text-lg font-semibold mb-4">Daftar Menu</h2>
+      <div id="menu-list" class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <p class="text-stone-500 text-sm">Memuat menu...</p>
+      </div>
+    </section>
+
+    <!-- Kolom Keranjang Pesanan -->
+    <aside class="bg-white rounded-xl shadow p-5 h-fit sticky top-6">
+      <h2 class="text-lg font-semibold mb-4">Keranjang Pesanan</h2>
+
+      <!-- Nama Pelanggan -->
+      <div class="mb-4">
+        <label for="pelanggan" class="block text-sm font-medium text-stone-600 mb-1">
+          Nama Pelanggan / Meja
+        </label>
+        <input
+          id="pelanggan"
+          type="text"
+          placeholder="Contoh: Budi / Meja 3"
+          class="w-full border border-stone-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-amber-600"
+        />
+      </div>
+
+      <!-- Daftar Item di Keranjang -->
+      <div id="cart-items" class="space-y-3 mb-4 max-h-80 overflow-y-auto">
+        <p class="text-sm text-stone-400 text-center py-6">Belum ada menu dipilih.</p>
+      </div>
+
+      <!-- Total & Tombol Kirim -->
+      <div class="border-t pt-4">
+        <div class="flex justify-between items-center mb-4">
+          <span class="font-medium text-stone-600">Total</span>
+          <span id="cart-total" class="text-lg font-bold text-amber-900">Rp 0</span>
+        </div>
+
+        <button
+          id="btn-kirim"
+          onclick="kirimPesanan()"
+          class="w-full bg-amber-800 hover:bg-amber-900 disabled:bg-stone-300 text-white font-semibold py-2.5 rounded-lg transition"
+          disabled
+        >
+          Kirim Pesanan ke Dapur
+        </button>
+
+        <!-- Notifikasi Status -->
+        <div id="status-msg" class="hidden mt-3 text-sm p-3 rounded-lg"></div>
+      </div>
+    </aside>
+  </main>
+
+  <script>
+    let daftarMenu = [];
+    let keranjang = [];
+
+    const formatRupiah = (angka) =>
+      new Intl.NumberFormat("id-ID", {
+        style: "currency",
+        currency: "IDR",
+        maximumFractionDigits: 0,
+      }).format(angka);
+
+    // 1. Ambil daftar menu dari server Bun
+    async function ambilMenu() {
+      try {
+        const res = await fetch("/api/menu");
+        daftarMenu = await res.json();
+        renderMenu();
+      } catch (err) {
+        document.getElementById("menu-list").innerHTML =
+          '<p class="text-red-600 text-sm">Gagal memuat menu dari server.</p>';
+      }
+    }
+
+    // 2. Tampilkan kartu menu
+    function renderMenu() {
+      const container = document.getElementById("menu-list");
+      container.innerHTML = daftarMenu
+        .map(
+          (item) => `
+          <div class="bg-white rounded-xl shadow-sm border border-stone-200 p-4 flex flex-col justify-between">
+            <div>
+              <span class="inline-block text-xs font-medium bg-amber-100 text-amber-800 px-2 py-0.5 rounded-full mb-2">
+                ${item.kategori}
+              </span>
+              <h3 class="font-semibold text-base">${item.nama}</h3>
+              <p class="text-amber-900 font-bold mt-1">${formatRupiah(item.harga)}</p>
+            </div>
+            <button
+              onclick="tambahKeKeranjang('${item.id}')"
+              class="mt-4 w-full bg-stone-800 hover:bg-amber-800 text-white text-sm font-medium py-2 rounded-lg transition"
+            >
+              + Tambah
+            </button>
+          </div>
+        `
+        )
+        .join("");
+    }
+
+    // 3. Tambah menu ke keranjang
+    function tambahKeKeranjang(menuId) {
+      const menu = daftarMenu.find((m) => m.id === menuId);
+      if (!menu) return;
+
+      const sudahAda = keranjang.find((item) => item.id === menuId);
+      if (sudahAda) {
+        sudahAda.qty += 1;
+      } else {
+        keranjang.push({
+          id: menu.id,
+          nama: menu.nama,
+          harga: menu.harga,
+          qty: 1,
+          catatan: "",
+        });
+      }
+      renderKeranjang();
+    }
+
+    // 4. Ubah jumlah atau hapus item di keranjang
+    function ubahQty(index, delta) {
+      keranjang[index].qty += delta;
+      if (keranjang[index].qty <= 0) {
+        keranjang.splice(index, 1);
+      }
+      renderKeranjang();
+    }
+
+    function ubahCatatan(index, teks) {
+      keranjang[index].catatan = teks;
+    }
+
+    // 5. Render isi keranjang & hitung total
+    function renderKeranjang() {
+      const container = document.getElementById("cart-items");
+      const totalEl = document.getElementById("cart-total");
+      const btnKirim = document.getElementById("btn-kirim");
+
+      if (keranjang.length === 0) {
+        container.innerHTML =
+          '<p class="text-sm text-stone-400 text-center py-6">Belum ada menu dipilih.</p>';
+        totalEl.textContent = "Rp 0";
+        btnKirim.disabled = true;
+        return;
+      }
+
+      btnKirim.disabled = false;
+
+      container.innerHTML = keranjang
+        .map(
+          (item, index) => `
+          <div class="border border-stone-200 rounded-lg p-3">
+            <div class="flex justify-between items-start gap-2">
+              <div>
+                <p class="font-medium text-sm">${item.nama}</p>
+                <p class="text-xs text-stone-500">${formatRupiah(item.harga)} / item</p>
+              </div>
+              <div class="flex items-center gap-2">
+                <button
+                  onclick="ubahQty(${index}, -1)"
+                  class="w-6 h-6 rounded bg-stone-200 hover:bg-stone-300 font-bold text-sm"
+                >-</button>
+                <span class="text-sm font-semibold w-5 text-center">${item.qty}</span>
+                <button
+                  onclick="ubahQty(${index}, 1)"
+                  class="w-6 h-6 rounded bg-stone-200 hover:bg-stone-300 font-bold text-sm"
+                >+</button>
+              </div>
+            </div>
+            <input
+              type="text"
+              value="${item.catatan}"
+              oninput="ubahCatatan(${index}, this.value)"
+              placeholder="Catatan (misal: less sugar, es sedikit)"
+              class="mt-2 w-full border border-stone-200 rounded px-2 py-1 text-xs focus:outline-none focus:ring-1 focus:ring-amber-600"
+            />
+          </div>
+        `
+        )
+        .join("");
+
+      const total = keranjang.reduce((sum, item) => sum + item.harga * item.qty, 0);
+      totalEl.textContent = formatRupiah(total);
+    }
+
+    // 6. Kirim pesanan ke endpoint POST /api/orders
+    async function kirimPesanan() {
+      if (keranjang.length === 0) return;
+
+      const inputPelanggan = document.getElementById("pelanggan");
+      const pelanggan = inputPelanggan.value.trim() || "Pelanggan";
+
+      const payload = {
+        pelanggan,
+        items: keranjang.map(({ nama, qty, catatan }) => ({
+          nama,
+          qty,
+          catatan: catatan.trim() || undefined,
+        })),
+      };
+
+      try {
+        const res = await fetch("/api/orders", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+
+        if (!res.ok) throw new Error("Gagal mengirim pesanan");
+        const orderBaru = await res.json();
+
+        tampilkanStatus(
+          `Pesanan ${orderBaru.id} atas nama "${orderBaru.pelanggan}" berhasil dikirim!`,
+          true
+        );
+
+        // Reset keranjang setelah terkirim
+        keranjang = [];
+        inputPelanggan.value = "";
+        renderKeranjang();
+      } catch (err) {
+        tampilkanStatus("Terjadi kesalahan saat mengirim pesanan.", false);
+      }
+    }
+
+    function tampilkanStatus(pesan, sukses) {
+      const el = document.getElementById("status-msg");
+      el.textContent = pesan;
+      el.className = `mt-3 text-sm p-3 rounded-lg ${
+        sukses
+          ? "bg-emerald-50 text-emerald-800 border border-emerald-200"
+          : "bg-red-50 text-red-800 border border-red-200"
+      }`;
+      el.classList.remove("hidden");
+
+      setTimeout(() => {
+        el.classList.add("hidden");
+      }, 4000);
+    }
+
+    // Muat menu saat halaman dibuka
+    ambilMenu();
+  </script>
+</body>
+</html>
